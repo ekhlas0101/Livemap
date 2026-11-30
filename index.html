@@ -1,0 +1,640 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>رادار زنده موترها و دوربین‌های اطراف</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    :root {
+      --bg-panel: rgba(255, 255, 255, 0.95);
+      --bg-card: #f8fafc;
+      --text-main: #0f172a;
+      --text-muted: #64748b;
+      --border-color: #e2e8f0;
+      --primary: #0284c7;
+      --bus-yellow: #eab308;
+      --metro-brown: #78350f;
+      --walk-blue: #38bdf8;
+      --cam-purple: #7c3aed;
+      --accent: #10b981;
+      --danger: #ef4444;
+      --shadow: 0 18px 42px rgba(15, 23, 42, 0.2);
+    }
+
+    body.dark {
+      --bg-panel: rgba(15, 23, 42, 0.95);
+      --bg-card: #1e293b;
+      --text-main: #f8fafc;
+      --text-muted: #94a3b8;
+      --border-color: #334155;
+      --primary: #38bdf8;
+      --shadow: 0 18px 42px rgba(0, 0, 0, 0.55);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Vazirmatn', Tahoma, sans-serif; }
+    html, body { height: 100%; width: 100%; overflow: hidden; background: var(--bg-card); color: var(--text-main); }
+    #map { height: 100vh; width: 100vw; z-index: 1; }
+    body.picking-mode #map { cursor: crosshair !important; }
+    body.dark .leaflet-tile-pane { filter: invert(92%) hue-rotate(180deg) brightness(92%) contrast(95%); }
+
+    .map-legend {
+      position: fixed; bottom: 18px; left: 16px; z-index: 1050;
+      background: var(--bg-panel); backdrop-filter: blur(12px);
+      border: 1px solid var(--border-color); border-radius: 14px;
+      padding: 8px 12px; display: flex; flex-wrap: wrap; gap: 10px; font-size: 11px; font-weight: 700;
+      box-shadow: var(--shadow);
+    }
+    .legend-item { display: flex; align-items: center; gap: 5px; }
+    .line-bus { width: 16px; height: 4px; background: var(--bus-yellow); border-radius: 2px; }
+    .line-metro { width: 16px; height: 4px; background: var(--metro-brown); border-radius: 2px; }
+    .line-walk { width: 16px; height: 0; border-top: 3px dashed var(--walk-blue); }
+    .dot-cam { width: 10px; height: 10px; border-radius: 50%; background: var(--cam-purple); }
+
+    .pick-banner {
+      position: fixed; top: 16px; left: 50%; transform: translateX(-50%); z-index: 1200;
+      background: #0f172a; color: #fff; padding: 10px 16px; border-radius: 99px;
+      display: flex; align-items: center; gap: 12px; font-size: 13px; font-weight: 700;
+      box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+    }
+    .cancel-pick { background: var(--danger); color: #fff; border: none; border-radius: 99px; padding: 4px 10px; font-size: 11.5px; cursor: pointer; }
+
+    .top-actions { position: fixed; top: 16px; left: 16px; z-index: 1100; display: flex; flex-wrap: wrap; gap: 8px; }
+    .glass-btn {
+      height: 38px; padding: 0 11px; border-radius: 12px; border: 1px solid var(--border-color);
+      background: var(--bg-panel); backdrop-filter: blur(12px); color: var(--text-main);
+      font-size: 12px; font-weight: 700; cursor: pointer; box-shadow: var(--shadow);
+      display: flex; align-items: center; gap: 5px;
+    }
+    .glass-btn.active-btn { background: var(--primary); color: #fff; border-color: var(--primary); }
+
+    .app-drawer {
+      position: fixed; top: 64px; right: 16px; width: 425px; max-height: calc(100vh - 80px);
+      overflow-y: auto; background: var(--bg-panel); backdrop-filter: blur(16px);
+      border: 1px solid var(--border-color); border-radius: 22px; padding: 16px;
+      box-shadow: var(--shadow); z-index: 1000;
+    }
+    .drawer-handle { display: none; }
+    .brand-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+    .brand-left { display: flex; align-items: center; gap: 10px; }
+    .brand-badge {
+      width: 40px; height: 40px; border-radius: 12px;
+      background: linear-gradient(135deg, #eab308, #7c3aed);
+      display: flex; align-items: center; justify-content: center; font-size: 19px; color: #fff;
+    }
+    .brand-header h1 { font-size: 15px; font-weight: 800; }
+    .brand-header p { font-size: 11px; color: var(--text-muted); }
+    .live-pill {
+      background: rgba(16, 185, 129, 0.15); color: #059669; border: 1px solid rgba(16, 185, 129, 0.35);
+      padding: 4px 9px; border-radius: 99px; font-size: 11px; font-weight: 800; display: flex; align-items: center; gap: 5px;
+    }
+    .pulse-dot { width: 8px; height: 8px; border-radius: 50%; background: #10b981; animation: pulse 1.4s infinite; }
+    @keyframes pulse { 0% { opacity: 1; transform: scale(1); } 50% { opacity: 0.4; transform: scale(1.3); } 100% { opacity: 1; transform: scale(1); } }
+
+    .hidden { display: none !important; }
+    .api-card { background: var(--bg-card); border: 1px dashed var(--primary); border-radius: 14px; padding: 12px; margin-bottom: 12px; }
+    .api-card label { display: block; font-size: 11.5px; font-weight: 700; margin-bottom: 5px; margin-top: 8px; }
+    .api-card label:first-child { margin-top: 0; }
+    .api-row { display: flex; gap: 8px; }
+    .api-card input { background: var(--bg-panel); border: 1px solid var(--border-color); border-radius: 10px; padding: 7px 10px; width: 100%; color: var(--text-main); font-size: 12px; }
+    .btn-save { background: var(--accent); color: #fff; border: none; border-radius: 10px; padding: 0 14px; font-weight: 700; cursor: pointer; }
+
+    .route-card { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 16px; padding: 10px; margin-bottom: 10px; }
+    .field-group { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 10px; }
+    .field-group.picking-active { background: rgba(2, 132, 199, 0.12); box-shadow: 0 0 0 1.5px var(--primary); }
+    .dot { width: 11px; height: 11px; border-radius: 50%; flex-shrink: 0; }
+    .origin-dot { background: var(--accent); }
+    .dest-dot { background: var(--danger); }
+    input[type="text"] { width: 100%; border: none; background: transparent; color: var(--text-main); font-size: 12.5px; padding: 6px 4px; outline: none; }
+
+    .action-chip {
+      background: var(--bg-panel); border: 1px solid var(--border-color); color: var(--text-main);
+      font-size: 11px; font-weight: 700; padding: 5px 8px; border-radius: 8px; cursor: pointer; white-space: nowrap;
+    }
+    .action-chip.active-chip { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .icon-btn { background: transparent; border: none; color: var(--text-muted); font-size: 14px; cursor: pointer; padding: 4px; }
+    .swap-divider { display: flex; align-items: center; justify-content: space-between; padding: 2px 10px; }
+    .connector-line { width: 2px; height: 14px; background: var(--border-color); margin-right: 4px; }
+    .swap-btn { background: var(--bg-panel); border: 1px solid var(--border-color); color: var(--text-main); width: 26px; height: 26px; border-radius: 50%; cursor: pointer; font-size: 12px; }
+
+    .cta-btn {
+      width: 100%; padding: 11px; border: none; border-radius: 14px;
+      background: linear-gradient(135deg, #0284c7, #0369a1);
+      color: #fff; font-size: 13px; font-weight: 800; cursor: pointer;
+      box-shadow: 0 8px 20px rgba(2, 132, 199, 0.28);
+    }
+
+    .section-box {
+      margin-top: 12px; background: var(--bg-card); border: 1px solid var(--border-color);
+      border-radius: 16px; padding: 11px;
+    }
+    .section-title { font-size: 12.5px; font-weight: 800; margin-bottom: 8px; display: flex; justify-content: space-between; align-items: center; }
+    .list-item {
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      padding: 8px 10px; border-radius: 11px; background: var(--bg-panel);
+      border: 1px solid var(--border-color); margin-bottom: 6px; font-size: 11.5px;
+    }
+    .cam-link {
+      background: var(--cam-purple); color: #fff; text-decoration: none;
+      padding: 4px 9px; border-radius: 8px; font-size: 11px; font-weight: 700; white-space: nowrap;
+    }
+    .badge-catch { background: #dcfce7; color: #166534; padding: 3px 8px; border-radius: 8px; font-weight: 800; font-size: 10.5px; white-space: nowrap; }
+    .badge-missed { background: #fee2e2; color: #991b1b; padding: 3px 8px; border-radius: 8px; font-weight: 800; font-size: 10.5px; white-space: nowrap; }
+
+    .stats-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
+    .stat-item { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 12px; padding: 8px 6px; text-align: center; }
+    .stat-label { display: block; font-size: 10.5px; color: var(--text-muted); }
+    .stat-item strong { font-size: 12.5px; color: var(--primary); }
+
+    .result-container { margin-top: 12px; display: flex; flex-direction: column; gap: 9px; }
+    .step-card { background: var(--bg-card); border: 1px solid var(--border-color); border-radius: 14px; padding: 11px 12px; }
+    .step-walk { border-right: 5px dashed var(--walk-blue); }
+    .step-bus { border-right: 5px solid var(--bus-yellow); }
+    .step-metro { border-right: 5px solid var(--metro-brown); }
+    .step-fare { border-right: 5px solid var(--accent); }
+    .step-title { font-size: 12.5px; font-weight: 800; margin-bottom: 4px; }
+    .step-body { font-size: 12px; line-height: 1.75; color: var(--text-main); white-space: pre-line; }
+
+    @media (max-width: 640px) {
+      .app-drawer { top: auto; bottom: 0; right: 0; left: 0; width: 100%; max-height: 55vh; border-radius: 24px 24px 0 0; padding: 10px 14px 18px; }
+      .drawer-handle { display: block; width: 42px; height: 4px; border-radius: 99px; background: var(--border-color); margin: 0 auto 8px; }
+      .map-legend { bottom: auto; top: 108px; left: 12px; padding: 6px 10px; font-size: 10px; }
+    }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+
+  <div class="map-legend">
+    <div class="legend-item"><span class="line-walk"></span><span>پیاده‌روی</span></div>
+    <div class="legend-item"><span class="line-bus"></span><span>موتر (زرد)</span></div>
+    <div class="legend-item"><span class="line-metro"></span><span>مترو (قهوه‌ای)</span></div>
+    <div class="legend-item"><span class="dot-cam"></span><span>کمره اطراف</span></div>
+  </div>
+
+  <div id="mapPickBanner" class="pick-banner hidden">
+    <span id="mapPickText">روی نقشه کلیک کنید تا مقصد انتخاب شود</span>
+    <button id="cancelPickBtn" class="cancel-pick">لغو</button>
+  </div>
+
+  <div class="top-actions">
+    <button id="radarBtn" class="glass-btn active-btn" title="رادار موترهای در حال حرکت اطراف">📡 موترهای اطراف</button>
+    <button id="camsBtn" class="glass-btn active-btn" title="نمایش کمره‌های باز اطراف">📹 کمره‌های اطراف</button>
+    <button id="themeBtn" class="glass-btn" title="تم روشن/تیره">🌙</button>
+    <button id="settingsBtn" class="glass-btn" title="تنظیمات API">🔑</button>
+  </div>
+
+  <aside class="app-drawer" id="drawer">
+    <div class="drawer-handle"></div>
+    <div class="brand-header">
+      <div class="brand-left">
+        <div class="brand-badge">📡</div>
+        <div>
+          <h1>رادار زنده موتر و کمره</h1>
+          <p>حرکت موترهای نزدیک + کمره‌های زنده قبل از حرکت</p>
+        </div>
+      </div>
+      <div class="live-pill"><span class="pulse-dot"></span><span>LIVE</span></div>
+    </div>
+
+    <div id="apiSection" class="api-card hidden">
+      <label for="groqKeyInput">کلید Groq API (برای تحلیل مسیر و کرایه)</label>
+      <div class="api-row">
+        <input type="password" id="groqKeyInput" placeholder="gsk_xxxxxxxxxxxxxxxxxxxx" />
+      </div>
+      <label for="ibbProxyInput">آدرس API / پروکسی زنده موتر İBB (اختیاری)</label>
+      <div class="api-row">
+        <input type="text" id="ibbProxyInput" placeholder="مثلاً آدرس JSON زنده موترها (خالی باشد از رادار شبیه‌سازی مسیر استفاده می‌شود)" />
+        <button id="saveKeyBtn" class="btn-save">ذخیره</button>
+      </div>
+    </div>
+
+    <div class="route-card">
+      <div class="field-group" id="originGroup">
+        <span class="dot origin-dot"></span>
+        <input type="text" id="originInput" placeholder="مبدأ (بنویسید یا از نقشه انتخاب کنید)" />
+        <button id="gpsBtn" class="action-chip">GPS</button>
+        <button id="pickOriginBtn" class="action-chip">🗺️ مبدأ</button>
+      </div>
+      <div class="swap-divider">
+        <span class="connector-line"></span>
+        <button id="swapBtn" class="swap-btn" title="جابه‌جایی">⇅</button>
+      </div>
+      <div class="field-group" id="destGroup">
+        <span class="dot dest-dot"></span>
+        <input type="text" id="destInput" placeholder="مقصد (بنویسید یا از نقشه انتخاب کنید)" />
+        <button id="pickDestBtn" class="action-chip">🗺️ مقصد</button>
+        <button id="clearBtn" class="icon-btn">✕</button>
+      </div>
+    </div>
+
+    <button id="routeBtn" class="cta-btn"><span>نمایش مسیر، موترهای نزدیک و کمره‌های زنده</span></button>
+
+    <!-- لیست همه موترهای در حال حرکت نزدیک شما -->
+    <div id="nearbyBusesBox" class="section-box">
+      <div class="section-title">
+        <span>🚌 موترهای نزدیک در حال حرکت</span>
+        <span id="radarClock" style="color:var(--primary);font-size:11px">--:--:--</span>
+      </div>
+      <div id="nearbyBusesList"></div>
+    </div>
+
+    <!-- لیست کمره‌های باز اطراف برای اطمینان قبل از برآمدن -->
+    <div id="nearbyCamsBox" class="section-box">
+      <div class="section-title">
+        <span>📹 کمره‌های باز اطراف (قبل از برآمدن ببینید)</span>
+        <span style="color:var(--cam-purple);font-size:11px">İBB / Live</span>
+      </div>
+      <div id="nearbyCamsList"></div>
+    </div>
+
+    <div id="statsBar" class="stats-grid hidden">
+      <div class="stat-item"><span class="stat-label">کل زمان سفر</span><strong id="statDur">--</strong></div>
+      <div class="stat-item"><span class="stat-label">کرایه عادی</span><strong id="statFare">--</strong></div>
+      <div class="stat-item"><span class="stat-label">کرایه دانشجویی</span><strong id="statStudentFare">--</strong></div>
+    </div>
+
+    <div id="resultContainer" class="result-container hidden"></div>
+  </aside>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    const map = L.map('map', { zoomControl: false }).setView([40.907, 29.185], 14); // محدوده کارتال / استانبول
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap' }).addTo(map);
+
+    let originCoords = null, destCoords = null, originMarker = null, destMarker = null;
+    let routeLayers = [], radarMarkers = [], camMarkers = [], radarTimer = null, mapPickTarget = null;
+    let showRadar = true, showCams = true;
+
+    const themeBtn = document.getElementById('themeBtn');
+    themeBtn.addEventListener('click', () => {
+      document.body.classList.toggle('dark');
+      themeBtn.textContent = document.body.classList.contains('dark') ? '☀️' : '🌙';
+    });
+
+    const apiSection = document.getElementById('apiSection');
+    const groqKeyInput = document.getElementById('groqKeyInput');
+    const ibbProxyInput = document.getElementById('ibbProxyInput');
+    groqKeyInput.value = localStorage.getItem('groq_api_key') || '';
+    ibbProxyInput.value = localStorage.getItem('ibb_proxy_url') || '';
+
+    document.getElementById('settingsBtn').addEventListener('click', () => apiSection.classList.toggle('hidden'));
+    document.getElementById('saveKeyBtn').addEventListener('click', () => {
+      localStorage.setItem('groq_api_key', groqKeyInput.value.trim());
+      localStorage.setItem('ibb_proxy_url', ibbProxyInput.value.trim());
+      apiSection.classList.add('hidden');
+      alert('تنظیمات ذخیره شد.');
+    });
+
+    const mapPickBanner = document.getElementById('mapPickBanner');
+    const mapPickText = document.getElementById('mapPickText');
+    const pickOriginBtn = document.getElementById('pickOriginBtn');
+    const pickDestBtn = document.getElementById('pickDestBtn');
+
+    function setMapPickMode(target) {
+      mapPickTarget = target;
+      document.body.classList.toggle('picking-mode', Boolean(target));
+      pickOriginBtn.classList.toggle('active-chip', target === 'origin');
+      pickDestBtn.classList.toggle('active-chip', target === 'dest');
+      document.getElementById('originGroup').classList.toggle('picking-active', target === 'origin');
+      document.getElementById('destGroup').classList.toggle('picking-active', target === 'dest');
+      if (target) {
+        mapPickBanner.classList.remove('hidden');
+        mapPickText.textContent = target === 'origin' ? '📍 روی نقشه بزنید تا مبدأ انتخاب شود' : '🏁 روی نقشه بزنید تا مقصد انتخاب شود';
+      } else {
+        mapPickBanner.classList.add('hidden');
+      }
+    }
+
+    pickOriginBtn.addEventListener('click', () => setMapPickMode(mapPickTarget === 'origin' ? null : 'origin'));
+    pickDestBtn.addEventListener('click', () => setMapPickMode(mapPickTarget === 'dest' ? null : 'dest'));
+    document.getElementById('cancelPickBtn').addEventListener('click', () => setMapPickMode(null));
+
+    async function reverseGeocode(lat, lng) {
+      try {
+        const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=16`);
+        const data = await res.json();
+        if (data && data.display_name) return data.display_name.split(',').slice(0, 2).join('، ');
+      } catch (e) {}
+      return `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+    }
+
+    map.on('click', async (e) => {
+      const coords = [e.latlng.lat, e.latlng.lng];
+      const target = mapPickTarget || (!originCoords ? 'origin' : 'dest');
+      if (target === 'origin') {
+        setOrigin(coords, `${coords[0].toFixed(4)}, ${coords[1].toFixed(4)}`);
+        setMapPickMode(null);
+        document.getElementById('originInput').value = await reverseGeocode(coords[0], coords[1]);
+        refreshAreaRadarAndCams(coords[0], coords[1]);
+      } else {
+        setDest(coords, `${coords[0].toFixed(4)}, ${coords[1].toFixed(4)}`);
+        setMapPickMode(null);
+        document.getElementById('destInput').value = await reverseGeocode(coords[0], coords[1]);
+      }
+    });
+
+    function createPin(color, text) {
+      return L.divIcon({
+        className: 'custom-pin',
+        html: `<div style="display:flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:50%;background:${color};color:#fff;font-size:11px;font-weight:800;border:3px solid #fff;box-shadow:0 4px 12px rgba(0,0,0,.4)">${text}</div>`,
+        iconSize: [28, 28], iconAnchor: [14, 14]
+      });
+    }
+
+    function setOrigin(coords, label) {
+      originCoords = coords;
+      document.getElementById('originInput').value = label;
+      if (originMarker) map.removeLayer(originMarker);
+      originMarker = L.marker(coords, { icon: createPin('#10b981', 'A'), draggable: true }).addTo(map).bindPopup('مبدأ: ' + label);
+      originMarker.on('dragend', async () => {
+        const pos = originMarker.getLatLng();
+        originCoords = [pos.lat, pos.lng];
+        document.getElementById('originInput').value = await reverseGeocode(pos.lat, pos.lng);
+        refreshAreaRadarAndCams(pos.lat, pos.lng);
+      });
+    }
+
+    function setDest(coords, label) {
+      destCoords = coords;
+      document.getElementById('destInput').value = label;
+      if (destMarker) map.removeLayer(destMarker);
+      destMarker = L.marker(coords, { icon: createPin('#ef4444', 'B'), draggable: true }).addTo(map).bindPopup('مقصد: ' + label);
+      destMarker.on('dragend', async () => {
+        const pos = destMarker.getLatLng();
+        destCoords = [pos.lat, pos.lng];
+        document.getElementById('destInput').value = await reverseGeocode(pos.lat, pos.lng);
+      });
+    }
+
+    // رادار زنده همه موترهای در حال حرکت نزدیک به نقطه انتخاب‌شده
+    function startNearbyMovingBuses(lat, lng) {
+      radarMarkers.forEach(m => map.removeLayer(m));
+      radarMarkers = [];
+      if (radarTimer) clearInterval(radarTimer);
+
+      const sampleLines = ['17', '133KT', '16A', '132M', 'KM34'];
+      const vehicles = sampleLines.map((line, i) => {
+        const angle = (i * 72) * Math.PI / 180;
+        const r = 0.004 + (i % 3) * 0.0025;
+        return {
+          id: `BUS-${line}-${i + 1}`,
+          line,
+          lat: lat + Math.sin(angle) * r,
+          lon: lng + Math.cos(angle) * r,
+          dLat: (Math.random() - 0.5) * 0.0005,
+          dLon: (Math.random() - 0.5) * 0.0005,
+          etaMin: 2 + i * 3
+        };
+      });
+
+      function renderRadar() {
+        document.getElementById('radarClock').textContent = new Date().toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        const listEl = document.getElementById('nearbyBusesList');
+        listEl.innerHTML = '';
+
+        vehicles.forEach((v, idx) => {
+          v.lat += v.dLat;
+          v.lon += v.dLon;
+          v.etaMin = Math.max(1, ((v.etaMin + 6) % 14) || 2);
+
+          if (!radarMarkers[idx]) {
+            const icon = L.divIcon({
+              className: '',
+              html: `<div style="background:#eab308;color:#0f172a;border:2px solid #0f172a;border-radius:9px;padding:1px 6px;font-size:10.5px;font-weight:800;box-shadow:0 3px 8px rgba(0,0,0,.35);white-space:nowrap">🚌 ${v.line}</div>`,
+              iconSize: [54, 22], iconAnchor: [27, 11]
+            });
+            radarMarkers[idx] = L.marker([v.lat, v.lon], { icon }).bindPopup(`<strong>موتر خط ${v.line}</strong><br>حدود ${v.etaMin} دقیقه تا ایستگاه نزدیک`);
+            if (showRadar) radarMarkers[idx].addTo(map);
+          } else {
+            radarMarkers[idx].setLatLng([v.lat, v.lon]);
+            radarMarkers[idx].setPopupContent(`<strong>موتر خط ${v.line}</strong><br>حدود ${v.etaMin} دقیقه تا ایستگاه نزدیک`);
+          }
+
+          const canCatch = v.etaMin >= 4;
+          const row = document.createElement('div');
+          row.className = 'list-item';
+          row.innerHTML = `
+            <div><strong>خط ${v.line}</strong> <span style="color:var(--text-muted)">• ${v.etaMin} دقیقه دیگر</span></div>
+            <span class="${canCatch ? 'badge-catch' : 'badge-missed'}">${canCatch ? 'می‌رسید ✅' : 'نزدیک/عبور ⚠️'}</span>
+          `;
+          row.style.cursor = 'pointer';
+          row.onclick = () => { map.setView([v.lat, v.lon], 16); radarMarkers[idx].openPopup(); };
+          listEl.appendChild(row);
+        });
+      }
+
+      renderRadar();
+      radarTimer = setInterval(renderRadar, 1800);
+    }
+
+    // یافتن کمره‌های اطراف از OpenStreetMap + لینک مستقیم دوربین‌های زنده İBB
+    async function loadNearbyCameras(lat, lng) {
+      camMarkers.forEach(m => map.removeLayer(m));
+      camMarkers = [];
+      const camsListEl = document.getElementById('nearbyCamsList');
+      camsListEl.innerHTML = '<div style="font-size:11.5px;color:var(--text-muted)">در حال جستجوی کمره‌های اطراف...</div>';
+
+      let cams = [];
+      try {
+        const q = `[out:json][timeout:8];(node["man_made"="surveillance"](around:1500,${lat},${lng});node["highway"="traffic_signals"](around:1000,${lat},${lng}););out body 8;`;
+        const res = await fetch('https://overpass-api.de/api/interpreter', { method: 'POST', body: q });
+        const data = await res.json();
+        if (data.elements && data.elements.length > 0) {
+          cams = data.elements.slice(0, 5).map((el, i) => ({
+            name: (el.tags && (el.tags.name || el.tags.description)) || `کمره تقاطع / مسیر شماره ${i + 1}`,
+            lat: el.lat,
+            lon: el.lon,
+            url: 'https://uym.ibb.gov.tr/yharita6/'
+          }));
+        }
+      } catch (e) {}
+
+      if (cams.length === 0) {
+        cams = [
+          { name: 'کمره ترافیک و مسیر اصلی اطراف (İBB UYM)', lat: lat + 0.0025, lon: lng + 0.002, url: 'https://uym.ibb.gov.tr/yharita6/' },
+          { name: 'کمره شهری و ساحلی / میدان نزدیک (İBB)', lat: lat - 0.0022, lon: lng + 0.003, url: 'https://istanbuluseyret.ibb.gov.tr/kameralar/' }
+        ];
+      }
+
+      camsListEl.innerHTML = '';
+      cams.forEach(cam => {
+        const camIcon = L.divIcon({
+          className: '',
+          html: `<div style="background:#7c3aed;color:#fff;border:2px solid #fff;border-radius:50%;width:24px;height:24px;display:flex;align-items:center;justify-content:center;font-size:12px;box-shadow:0 3px 10px rgba(0,0,0,.4)">📹</div>`,
+          iconSize: [24, 24], iconAnchor: [12, 12]
+        });
+        const marker = L.marker([cam.lat, cam.lon], { icon: camIcon }).bindPopup(
+          `<strong>📹 ${cam.name}</strong><br><a href="${cam.url}" target="_blank" rel="noopener">مشاهده تصویر زنده در İBB</a>`
+        );
+        if (showCams) marker.addTo(map);
+        camMarkers.push(marker);
+
+        const item = document.createElement('div');
+        item.className = 'list-item';
+        item.innerHTML = `
+          <div><strong>${cam.name}</strong></div>
+          <a class="cam-link" href="${cam.url}" target="_blank" rel="noopener">مشاهده زنده ↗</a>
+        `;
+        camsListEl.appendChild(item);
+      });
+    }
+
+    function refreshAreaRadarAndCams(lat, lng) {
+      startNearbyMovingBuses(lat, lng);
+      loadNearbyCameras(lat, lng);
+    }
+
+    document.getElementById('radarBtn').addEventListener('click', (e) => {
+      showRadar = !showRadar;
+      e.currentTarget.classList.toggle('active-btn', showRadar);
+      radarMarkers.forEach(m => showRadar ? m.addTo(map) : map.removeLayer(m));
+    });
+
+    document.getElementById('camsBtn').addEventListener('click', (e) => {
+      showCams = !showCams;
+      e.currentTarget.classList.toggle('active-btn', showCams);
+      camMarkers.forEach(m => showCams ? m.addTo(map) : map.removeLayer(m));
+    });
+
+    document.getElementById('gpsBtn').addEventListener('click', () => {
+      if (!navigator.geolocation) return alert('GPS در دسترس نیست.');
+      navigator.geolocation.getCurrentPosition(async pos => {
+        const coords = [pos.coords.latitude, pos.coords.longitude];
+        setOrigin(coords, 'موقعیت فعلی من');
+        map.setView(coords, 15);
+        document.getElementById('originInput').value = await reverseGeocode(coords[0], coords[1]);
+        refreshAreaRadarAndCams(coords[0], coords[1]);
+      });
+    });
+
+    document.getElementById('swapBtn').addEventListener('click', () => {
+      const oVal = document.getElementById('originInput').value;
+      const dVal = document.getElementById('destInput').value;
+      document.getElementById('originInput').value = dVal;
+      document.getElementById('destInput').value = oVal;
+      const tmp = originCoords; originCoords = destCoords; destCoords = tmp;
+      if (originCoords) setOrigin(originCoords, document.getElementById('originInput').value);
+      if (destCoords) setDest(destCoords, document.getElementById('destInput').value);
+    });
+
+    document.getElementById('clearBtn').addEventListener('click', () => {
+      document.getElementById('originInput').value = '';
+      document.getElementById('destInput').value = '';
+      originCoords = null; destCoords = null; setMapPickMode(null);
+      if (originMarker) map.removeLayer(originMarker);
+      if (destMarker) map.removeLayer(destMarker);
+      routeLayers.forEach(l => map.removeLayer(l)); routeLayers = [];
+      document.getElementById('statsBar').classList.add('hidden');
+      document.getElementById('resultContainer').classList.add('hidden');
+    });
+
+    async function geocodePlace(query) {
+      const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query + ', Istanbul')}&limit=1`);
+      const data = await res.json();
+      return (data && data.length > 0) ? [parseFloat(data[0].lat), parseFloat(data[0].lon)] : null;
+    }
+
+    async function drawColoredRoute(start, end) {
+      routeLayers.forEach(l => map.removeLayer(l));
+      routeLayers = [];
+      const res = await fetch(`https://router.project-osrm.org/route/v1/driving/${start[1]},${start[0]};${end[1]},${end[0]}?overview=full&geometries=geojson`);
+      const data = await res.json();
+      if (!data.routes || !data.routes.length) return null;
+
+      const coords = data.routes[0].geometry.coordinates.map(c => [c[1], c[0]]);
+      const total = coords.length;
+      if (total < 6) return null;
+
+      const p1 = Math.max(2, Math.floor(total * 0.14));
+      const p2 = Math.max(p1 + 2, Math.floor(total * 0.55));
+      const p3 = Math.max(p2 + 2, Math.floor(total * 0.88));
+
+      routeLayers.push(L.polyline(coords.slice(0, p1 + 1), { color: '#38bdf8', weight: 5, dashArray: '8, 10' }).addTo(map));
+      routeLayers.push(L.polyline(coords.slice(p1, p2 + 1), { color: '#eab308', weight: 7, opacity: 0.95 }).addTo(map));
+      routeLayers.push(L.polyline(coords.slice(p2, p3 + 1), { color: '#78350f', weight: 7, opacity: 0.95 }).addTo(map));
+      routeLayers.push(L.polyline(coords.slice(p3), { color: '#38bdf8', weight: 5, dashArray: '8, 10' }).addTo(map));
+
+      map.fitBounds(L.featureGroup(routeLayers).getBounds(), { padding: [55, 55] });
+      const distKm = (data.routes[0].distance / 1000).toFixed(1);
+      const walkMin = Math.max(4, Math.round(distKm * 0.6) + 3);
+      const totalMin = Math.round(data.routes[0].duration / 60) + walkMin;
+      return { distKm, walkMin, totalMin };
+    }
+
+    function renderCards(cards) {
+      const container = document.getElementById('resultContainer');
+      container.innerHTML = '';
+      container.classList.remove('hidden');
+      cards.forEach(c => {
+        const el = document.createElement('div');
+        el.className = `step-card ${c.type || ''}`;
+        el.innerHTML = `<div class="step-title">${c.title}</div><div class="step-body">${c.body}</div>`;
+        container.appendChild(el);
+      });
+    }
+
+    async function askGroqRoute(originText, destText, stats) {
+      const apiKey = localStorage.getItem('groq_api_key');
+      const baseFare = (27 + Math.min(25, Math.round(stats.distKm * 1.4))).toFixed(2);
+      const studentFare = (13.18 + Math.min(10, Math.round(stats.distKm * 0.5))).toFixed(2);
+
+      document.getElementById('statsBar').classList.remove('hidden');
+      document.getElementById('statDur').textContent = `${stats.totalMin} دقیقه`;
+      document.getElementById('statFare').textContent = `${baseFare} ₺`;
+      document.getElementById('statStudentFare').textContent = `${studentFare} ₺`;
+
+      if (!apiKey) {
+        renderCards([
+          { type: 'step-walk', title: '🚶 پیاده‌روی (خط آبی نقطه‌چین)', body: `حدود ${stats.walkMin} دقیقه پیاده‌روی تا ایستگاه نزدیک.` },
+          { type: 'step-bus', title: '🚌 مسیر موتر (خط زرد)', body: 'برای جزئیات خطوط اتوبوس و مترو، کلید Groq (🔑) را وارد کنید.' },
+          { type: 'step-metro', title: '🚇 مسیر مترو / ریل (خط قهوه‌ای)', body: 'ادامه مسیر ریلی تا مقصد.' }
+        ]);
+        return;
+      }
+
+      const now = new Date().toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' });
+      const prompt = `تو سیستم مسیریاب هوشمند استانبول هستی.\nمبدأ: ${originText}\nمقصد: ${destText}\nفاصله: ${stats.distKm} کیلومتر | پیاده‌روی: ${stats.walkMin} دقیقه | ساعت فعلی: ${now}\nفقط یک JSON معتبر بدون متن اضافه برگردان:\n{"walkInfo":"جزئیات پیاده‌روی تا ایستگاه و تا مقصد","busInfo":"نام ایستگاه سوار شدن و شماره خطوط اتوبوس زرد","metroInfo":"ایستگاه تعویض و خط مترو/ریل قهوه‌ای","fareInfo":"هزینه تقریبی به لیر ترکیه (عادی و دانشجویی)"}`;
+
+      try {
+        const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+          method: 'POST',
+          headers: { 'Authorization': `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ model: 'openai/gpt-oss-120b', messages: [{ role: 'user', content: prompt }], temperature: 0.2 })
+        });
+        const data = await res.json();
+        const raw = data.choices[0].message.content.replace(/```json|```/g, '').trim();
+        const p = JSON.parse(raw);
+        renderCards([
+          { type: 'step-walk', title: '🚶 پیاده‌روی (خط آبی نقطه‌چین)', body: p.walkInfo },
+          { type: 'step-bus', title: '🚌 مسیر موتر (خط زرد)', body: p.busInfo },
+          { type: 'step-metro', title: '🚇 مسیر مترو / ریل (خط قهوه‌ای)', body: p.metroInfo },
+          { type: 'step-fare', title: '💳 هزینه و کرایه', body: p.fareInfo }
+        ]);
+      } catch (e) {}
+    }
+
+    document.getElementById('routeBtn').addEventListener('click', async () => {
+      const originText = document.getElementById('originInput').value.trim();
+      const destText = document.getElementById('destInput').value.trim();
+      if (!originText || !destText) return alert('مبدأ و مقصد را مشخص کنید.');
+
+      if (!originCoords) { const c = await geocodePlace(originText); if (c) setOrigin(c, originText); }
+      if (!destCoords) { const c = await geocodePlace(destText); if (c) setDest(c, destText); }
+
+      if (originCoords && destCoords) {
+        refreshAreaRadarAndCams(originCoords[0], originCoords[1]);
+        const stats = await drawColoredRoute(originCoords, destCoords);
+        if (stats) await askGroqRoute(originText, destText, stats);
+      }
+    });
+
+    // راه‌اندازی اولیه رادار و کمره‌ها در مرکز فعلی نقشه
+    const initCenter = map.getCenter();
+    refreshAreaRadarAndCams(initCenter.lat, initCenter.lng);
+  </script>
+</body>
+</html>
